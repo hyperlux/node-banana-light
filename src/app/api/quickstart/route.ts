@@ -125,18 +125,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check API key
-    const apiKey = process.env.GEMINI_API_KEY;
+    // Check API key from header first, then fall back to env var
+    const headerApiKey = request.headers.get("X-Gemini-Key");
+    const apiKey = headerApiKey || process.env.GEMINI_API_KEY;
     if (!apiKey) {
       console.error(`[Quickstart:${requestId}] No GEMINI_API_KEY configured`);
       return NextResponse.json<QuickstartResponse>(
         {
           success: false,
-          error: "API key not configured. Add GEMINI_API_KEY to .env.local",
+          error: "API key not configured. Add your Gemini API key in Settings or set GEMINI_API_KEY in .env.local",
         },
         { status: 500 }
       );
     }
+    console.log(`[Quickstart:${requestId}] Using API key from: ${headerApiKey ? 'request header' : 'environment'}`);
 
     // Build the prompt
     const prompt = buildQuickstartPrompt(description.trim(), contentLevel);

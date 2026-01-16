@@ -20,7 +20,7 @@ export type Resolution = "1K" | "2K" | "4K";
 export type ModelType = "nano-banana" | "nano-banana-pro";
 
 // LLM Provider Options
-export type LLMProvider = "google" | "openai";
+export type LLMProvider = "google" | "openai" | "anthropic";
 
 // LLM Model Options
 export type LLMModelType =
@@ -28,7 +28,8 @@ export type LLMModelType =
   | "gemini-3-flash-preview"
   | "gemini-3-pro-preview"
   | "gpt-4.1-mini"
-  | "gpt-4.1-nano";
+  | "gpt-4.1-nano"
+  | "claude-sonnet-4-5";
 
 // Node Status
 export type NodeStatus = "idle" | "loading" | "complete" | "error";

@@ -65,6 +65,30 @@ export function NanoBananaNode({ id, data, selected }: NodeProps<NanoBananaNodeT
     updateNodeData(id, { outputImage: null, status: "idle", error: null });
   }, [id, updateNodeData]);
 
+  const handleRevealInFinder = useCallback(async () => {
+    if (!generationsPath || !nodeData.imageHistory?.length) return;
+
+    const selectedIndex = nodeData.selectedHistoryIndex || 0;
+    const imageItem = nodeData.imageHistory[selectedIndex];
+    if (!imageItem) return;
+
+    const filePath = `${generationsPath}/${imageItem.id}.png`;
+
+    try {
+      const response = await fetch("/api/reveal-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: filePath }),
+      });
+
+      if (!response.ok) {
+        console.error("Failed to reveal file:", await response.text());
+      }
+    } catch (error) {
+      console.error("Error revealing file:", error);
+    }
+  }, [generationsPath, nodeData.imageHistory, nodeData.selectedHistoryIndex]);
+
   const regenerateNode = useWorkflowStore((state) => state.regenerateNode);
   const isRunning = useWorkflowStore((state) => state.isRunning);
 
@@ -240,7 +264,16 @@ export function NanoBananaNode({ id, data, selected }: NodeProps<NanoBananaNodeT
                   </svg>
                 </div>
               )}
-              <div className="absolute top-1 right-1">
+              <div className="absolute top-1 right-1 flex gap-1">
+                <button
+                  onClick={handleRevealInFinder}
+                  className="w-5 h-5 bg-neutral-900/80 hover:bg-neutral-700/80 rounded flex items-center justify-center text-neutral-400 hover:text-white transition-colors"
+                  title="Reveal in Finder"
+                >
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                  </svg>
+                </button>
                 <button
                   onClick={handleClearImage}
                   className="w-5 h-5 bg-neutral-900/80 hover:bg-red-600/80 rounded flex items-center justify-center text-neutral-400 hover:text-white transition-colors"

@@ -414,9 +414,11 @@ export function WorkflowCanvas() {
         images.forEach((imageData: string, index: number) => {
           const row = Math.floor(index / grid.cols);
           const col = index % grid.cols;
+          const timestamp = Date.now() + index;
           addToGlobalHistory({
+            id: `${timestamp}`,
             image: imageData,
-            timestamp: Date.now() + index,
+            timestamp,
             prompt: `Split ${row + 1}-${col + 1} from ${grid.rows}x${grid.cols} grid`,
             aspectRatio: sourceNodeData?.aspectRatio || "1:1",
             model: sourceNodeData?.model || "nano-banana",

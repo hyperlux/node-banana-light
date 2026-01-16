@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { LLMGenerateRequest, LLMGenerateResponse, LLMModelType } from "@/types";
 import { logger } from "@/utils/logger";
+import { exec } from "child_process";
+import { promisify } from "util";
+
+const execAsync = promisify(exec);
 
 export const maxDuration = 60; // 1 minute timeout
 
@@ -28,12 +32,13 @@ async function generateWithGoogle(
   temperature: number,
   maxTokens: number,
   images?: string[],
-  requestId?: string
+  requestId?: string,
+  headerApiKey?: string | null
 ): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = headerApiKey || process.env.GEMINI_API_KEY;
   if (!apiKey) {
     logger.error('api.error', 'GEMINI_API_KEY not configured', { requestId });
-    throw new Error("GEMINI_API_KEY not configured");
+    throw new Error("Gemini API key not configured. Add your key in Settings or set GEMINI_API_KEY in .env.local");
   }
 
   const ai = new GoogleGenAI({ apiKey });
@@ -110,12 +115,13 @@ async function generateWithOpenAI(
   temperature: number,
   maxTokens: number,
   images?: string[],
-  requestId?: string
+  requestId?: string,
+  headerApiKey?: string | null
 ): Promise<string> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = headerApiKey || process.env.OPENAI_API_KEY;
   if (!apiKey) {
     logger.error('api.error', 'OPENAI_API_KEY not configured', { requestId });
-    throw new Error("OPENAI_API_KEY not configured");
+    throw new Error("OpenAI API key not configured. Add your key in Settings or set OPENAI_API_KEY in .env.local");
   }
 
   const modelId = OPENAI_MODEL_MAP[model];
@@ -186,8 +192,93 @@ async function generateWithOpenAI(
   return text;
 }
 
+async function generateWithClaude(
+  prompt: string,
+  model: LLMModelType,
+  temperature: number,
+  maxTokens: number,
+  images?: string[],
+  requestId?: string
+): Promise<string> {
+  logger.info('api.llm', 'Calling Claude via CLI subprocess', {
+    requestId,
+    model,
+    temperature,
+    maxTokens,
+    imageCount: images?.length || 0,
+    promptLength: prompt.length,
+  });
+
+  // Note: Claude CLI doesn't support images via -p flag, so we'll warn if images are provided
+  if (images && images.length > 0) {
+    logger.warn('api.llm', 'Claude CLI subprocess does not support images, ignoring', { requestId, imageCount: images.length });
+  }
+
+  // Escape the prompt for shell - replace single quotes and handle special chars
+  const escapedPrompt = prompt.replace(/'/g, "'\\''");
+
+  const startTime = Date.now();
+
+  try {
+    // Call claude CLI with --print flag for non-interactive output
+    // Using --dangerously-skip-permissions to avoid interactive prompts
+    const { stdout, stderr } = await execAsync(
+      `claude --print --dangerously-skip-permissions '${escapedPrompt}'`,
+      {
+        maxBuffer: 10 * 1024 * 1024, // 10MB buffer for large responses
+        timeout: 120000, // 2 minute timeout
+        env: { ...process.env, NO_COLOR: "1" }, // Disable color output
+      }
+    );
+
+    const duration = Date.now() - startTime;
+
+    if (stderr) {
+      logger.warn('api.llm', 'Claude CLI stderr output', { requestId, stderr: stderr.substring(0, 500) });
+    }
+
+    const text = stdout.trim();
+
+    if (!text) {
+      logger.error('api.error', 'No text in Claude CLI response', { requestId });
+      throw new Error("No text in Claude CLI response");
+    }
+
+    logger.info('api.llm', 'Claude CLI response received', {
+      requestId,
+      duration,
+      responseLength: text.length,
+    });
+
+    return text;
+  } catch (error) {
+    const duration = Date.now() - startTime;
+    logger.error('api.error', 'Claude CLI execution failed', {
+      requestId,
+      duration,
+      error: error instanceof Error ? error.message : String(error),
+    });
+
+    if (error instanceof Error) {
+      // Check for common CLI errors
+      if (error.message.includes('command not found')) {
+        throw new Error("Claude CLI not found. Make sure 'claude' is installed and in PATH.");
+      }
+      if (error.message.includes('ETIMEDOUT') || error.message.includes('timeout')) {
+        throw new Error("Claude CLI timed out. The request took too long.");
+      }
+    }
+
+    throw error;
+  }
+}
+
 export async function POST(request: NextRequest) {
   const requestId = generateRequestId();
+
+  // Extract API keys from headers
+  const geminiKey = request.headers.get("X-Gemini-Key");
+  const openaiKey = request.headers.get("X-OpenAI-Key");
 
   try {
     const body: LLMGenerateRequest = await request.json();
@@ -209,6 +300,8 @@ export async function POST(request: NextRequest) {
       hasImages: !!(images && images.length > 0),
       imageCount: images?.length || 0,
       prompt,
+      hasGeminiKey: !!geminiKey,
+      hasOpenaiKey: !!openaiKey,
     });
 
     if (!prompt) {
@@ -222,9 +315,11 @@ export async function POST(request: NextRequest) {
     let text: string;
 
     if (provider === "google") {
-      text = await generateWithGoogle(prompt, model, temperature, maxTokens, images, requestId);
+      text = await generateWithGoogle(prompt, model, temperature, maxTokens, images, requestId, geminiKey);
     } else if (provider === "openai") {
-      text = await generateWithOpenAI(prompt, model, temperature, maxTokens, images, requestId);
+      text = await generateWithOpenAI(prompt, model, temperature, maxTokens, images, requestId, openaiKey);
+    } else if (provider === "anthropic") {
+      text = await generateWithClaude(prompt, model, temperature, maxTokens, images, requestId);
     } else {
       logger.warn('api.llm', 'Unknown provider requested', { requestId, provider });
       return NextResponse.json<LLMGenerateResponse>(

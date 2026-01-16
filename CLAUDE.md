@@ -68,6 +68,7 @@ Image generation models (these exist and are recently released):
 LLM models:
 - Google: `gemini-2.5-flash`, `gemini-3-flash-preview`, `gemini-3-pro-preview`
 - OpenAI: `gpt-4.1-mini`, `gpt-4.1-nano`
+- Anthropic: `claude-sonnet-4-5` (via Claude Code CLI subprocess, no API key needed)
 
 ## Node Types
 
@@ -164,3 +165,60 @@ All routes in `src/app/api/`:
 - `node-banana-workflow-configs` - Project metadata (paths)
 - `node-banana-workflow-costs` - Cost tracking per workflow
 - `node-banana-nanoBanana-defaults` - Sticky generation settings
+- `node-banana-api-keys` - User-configured API keys (Gemini, OpenAI)
+
+## Recent Session: 2026-01-14
+
+### Fork Created
+- Forked from `shrimbly/node-banana` to `hyperlux/node-banana-light`
+- Git remotes: `origin` → fork, `upstream` → original
+
+### Features Added
+
+#### 1. API Key Input UI
+Added ability to configure API keys directly in the UI instead of .env.local:
+
+**Files modified:**
+- `src/store/workflowStore.ts` - Added `geminiApiKey`, `openaiApiKey` state + localStorage persistence
+- `src/components/Header.tsx` - Settings gear icon now always visible (not just when project configured)
+- `src/components/ProjectSetupModal.tsx` - Added API key input fields with show/hide toggles
+- `src/app/api/generate/route.ts` - Accepts `X-Gemini-Key` header
+- `src/app/api/llm/route.ts` - Accepts `X-Gemini-Key` and `X-OpenAI-Key` headers
+- `src/app/api/quickstart/route.ts` - Accepts `X-Gemini-Key` header
+- `src/components/quickstart/PromptWorkflowView.tsx` - Sends API key header
+- `src/components/quickstart/QuickstartTemplatesView.tsx` - Sends API key header
+
+#### 2. Claude (Anthropic) as LLM Provider
+Added Claude Sonnet 4.5 as an LLM option using Claude Code CLI subprocess (no API key needed):
+
+**Files modified:**
+- `src/types/index.ts` - Added `"anthropic"` to `LLMProvider`, `"claude-sonnet-4-5"` to `LLMModelType`
+- `src/components/nodes/LLMGenerateNode.tsx` - Added Anthropic provider with Claude Sonnet 4.5 model
+- `src/app/api/llm/route.ts` - Added `generateWithClaude()` function using `claude --print` subprocess
+
+**How Claude integration works:**
+```typescript
+// Calls Claude Code CLI directly - no API key needed
+execAsync(`claude --print --dangerously-skip-permissions '${prompt}'`)
+```
+
+**Limitation:** Claude CLI subprocess doesn't support image inputs (ignored with warning)
+
+#### 3. "Improve Prompt" Button (Claude Code CLI)
+Added a button to the Prompt node that enhances prompts using Claude Code CLI:
+
+**Files created/modified:**
+- `src/app/api/improve-prompt/route.ts` - New API route that calls `claude --print` with a meta-prompt
+- `src/components/nodes/PromptNode.tsx` - Added "Improve" button with sparkle icon
+
+**How it works:**
+1. User types a prompt like "a cat sitting"
+2. Clicks the purple "Improve" button (✨)
+3. Claude Code CLI is called to enhance the prompt
+4. Prompt is replaced with improved version
+
+**No API key needed** - uses existing Claude Code CLI access.
+
+### TODO / Not Yet Verified
+- Test that Anthropic option appears in LLM Generate node dropdown (user reported not seeing it - may need hard refresh)
+- Test the "Improve" button in Prompt node

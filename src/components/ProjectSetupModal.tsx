@@ -3,6 +3,20 @@
 import { useState, useEffect } from "react";
 import { generateWorkflowId, useWorkflowStore } from "@/store/workflowStore";
 
+// Eye icon for show/hide password
+const EyeIcon = ({ open }: { open: boolean }) => (
+  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+    {open ? (
+      <>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+      </>
+    ) : (
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+    )}
+  </svg>
+);
+
 interface ProjectSetupModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -16,7 +30,17 @@ export function ProjectSetupModal({
   onSave,
   mode,
 }: ProjectSetupModalProps) {
-  const { workflowName, saveDirectoryPath, useExternalImageStorage, setUseExternalImageStorage } = useWorkflowStore();
+  const {
+    workflowName,
+    saveDirectoryPath,
+    useExternalImageStorage,
+    setUseExternalImageStorage,
+    geminiApiKey,
+    openaiApiKey,
+    setGeminiApiKey,
+    setOpenaiApiKey,
+    loadApiKeysFromStorage,
+  } = useWorkflowStore();
 
   const [name, setName] = useState("");
   const [directoryPath, setDirectoryPath] = useState("");
@@ -25,7 +49,29 @@ export function ProjectSetupModal({
   const [isBrowsing, setIsBrowsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Pre-fill when opening in settings mode
+  // API key state
+  const [localGeminiKey, setLocalGeminiKey] = useState("");
+  const [localOpenaiKey, setLocalOpenaiKey] = useState("");
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showOpenaiKey, setShowOpenaiKey] = useState(false);
+
+  // Pre-fill when opening
+  useEffect(() => {
+    if (isOpen) {
+      // Always load API keys from storage when modal opens
+      loadApiKeysFromStorage();
+    }
+  }, [isOpen, loadApiKeysFromStorage]);
+
+  // Update local API key state when store changes
+  useEffect(() => {
+    if (isOpen) {
+      setLocalGeminiKey(geminiApiKey || "");
+      setLocalOpenaiKey(openaiApiKey || "");
+    }
+  }, [isOpen, geminiApiKey, openaiApiKey]);
+
+  // Pre-fill project fields when opening in settings mode
   useEffect(() => {
     if (isOpen && mode === "settings") {
       setName(workflowName || "");
@@ -67,7 +113,23 @@ export function ProjectSetupModal({
     }
   };
 
+  // Save only API keys (without requiring project setup)
+  const handleSaveApiKeys = () => {
+    setGeminiApiKey(localGeminiKey || null);
+    setOpenaiApiKey(localOpenaiKey || null);
+    setError(null);
+  };
+
   const handleSave = async () => {
+    // Always save API keys
+    handleSaveApiKeys();
+
+    // If no project name/directory, just close (user only wanted to save API keys)
+    if (!name.trim() && !directoryPath.trim()) {
+      onClose();
+      return;
+    }
+
     if (!name.trim()) {
       setError("Project name is required");
       return;
@@ -131,10 +193,79 @@ export function ProjectSetupModal({
         onKeyDown={handleKeyDown}
       >
         <h2 className="text-lg font-semibold text-neutral-100 mb-4">
-          {mode === "new" ? "New Project" : "Project Settings"}
+          {mode === "new" ? "New Project" : "Settings"}
         </h2>
 
         <div className="space-y-4">
+          {/* API Keys Section */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-medium text-neutral-300">API Keys</h3>
+
+            <div>
+              <label className="block text-sm text-neutral-400 mb-1">
+                Gemini API Key
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type={showGeminiKey ? "text" : "password"}
+                  value={localGeminiKey}
+                  onChange={(e) => setLocalGeminiKey(e.target.value)}
+                  placeholder="Enter your Gemini API key"
+                  className="flex-1 px-3 py-2 bg-neutral-900 border border-neutral-600 rounded text-neutral-100 text-sm focus:outline-none focus:border-neutral-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGeminiKey(!showGeminiKey)}
+                  className="px-3 py-2 bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-sm rounded transition-colors"
+                  title={showGeminiKey ? "Hide" : "Show"}
+                >
+                  <EyeIcon open={showGeminiKey} />
+                </button>
+              </div>
+              <p className="text-xs text-neutral-500 mt-1">
+                Required for image generation. Get one at{" "}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-400 hover:text-blue-300"
+                >
+                  aistudio.google.com
+                </a>
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm text-neutral-400 mb-1">
+                OpenAI API Key <span className="text-neutral-500">(optional)</span>
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type={showOpenaiKey ? "text" : "password"}
+                  value={localOpenaiKey}
+                  onChange={(e) => setLocalOpenaiKey(e.target.value)}
+                  placeholder="Enter your OpenAI API key"
+                  className="flex-1 px-3 py-2 bg-neutral-900 border border-neutral-600 rounded text-neutral-100 text-sm focus:outline-none focus:border-neutral-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowOpenaiKey(!showOpenaiKey)}
+                  className="px-3 py-2 bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-sm rounded transition-colors"
+                  title={showOpenaiKey ? "Hide" : "Show"}
+                >
+                  <EyeIcon open={showOpenaiKey} />
+                </button>
+              </div>
+              <p className="text-xs text-neutral-500 mt-1">
+                For OpenAI LLM models
+              </p>
+            </div>
+          </div>
+
+          <div className="border-t border-neutral-700 pt-4">
+            <h3 className="text-sm font-medium text-neutral-300 mb-3">Project Settings</h3>
+          </div>
+
           <div>
             <label className="block text-sm text-neutral-400 mb-1">
               Project Name

@@ -17,18 +17,21 @@ export async function POST(request: NextRequest) {
   console.log(`[API:${requestId}] Timestamp: ${new Date().toISOString()}`);
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
+    // Check for API key from header first, then fall back to env var
+    const headerApiKey = request.headers.get("X-Gemini-Key");
+    const apiKey = headerApiKey || process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
       console.error(`[API:${requestId}] ❌ No API key configured`);
       return NextResponse.json<GenerateResponse>(
         {
           success: false,
-          error: "API key not configured. Add GEMINI_API_KEY to .env.local",
+          error: "API key not configured. Add your Gemini API key in Settings or set GEMINI_API_KEY in .env.local",
         },
         { status: 500 }
       );
     }
+    console.log(`[API:${requestId}] Using API key from: ${headerApiKey ? 'request header' : 'environment'}`);
 
     console.log(`[API:${requestId}] Parsing request body...`);
     const body: GenerateRequest = await request.json();

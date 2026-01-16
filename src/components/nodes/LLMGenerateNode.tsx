@@ -9,6 +9,7 @@ import { LLMGenerateNodeData, LLMProvider, LLMModelType } from "@/types";
 const PROVIDERS: { value: LLMProvider; label: string }[] = [
   { value: "google", label: "Google" },
   { value: "openai", label: "OpenAI" },
+  { value: "anthropic", label: "Anthropic" },
 ];
 
 const MODELS: Record<LLMProvider, { value: LLMModelType; label: string }[]> = {
@@ -20,6 +21,9 @@ const MODELS: Record<LLMProvider, { value: LLMModelType; label: string }[]> = {
   openai: [
     { value: "gpt-4.1-mini", label: "GPT-4.1 Mini" },
     { value: "gpt-4.1-nano", label: "GPT-4.1 Nano" },
+  ],
+  anthropic: [
+    { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
   ],
 };
 
@@ -82,6 +86,8 @@ export function LLMGenerateNode({ id, data, selected }: NodeProps<LLMGenerateNod
       onCommentChange={(comment) => updateNodeData(id, { comment: comment || undefined })}
       selected={selected}
       hasError={nodeData.status === "error"}
+      onRun={handleRegenerate}
+      isExecuting={isRunning}
     >
       {/* Image input - optional */}
       <Handle

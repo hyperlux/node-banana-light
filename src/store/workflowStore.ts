@@ -116,7 +116,7 @@ interface WorkflowStore {
 
   // Global Image History
   globalImageHistory: ImageHistoryItem[];
-  addToGlobalHistory: (item: Omit<ImageHistoryItem, "id">) => void;
+  addToGlobalHistory: (item: ImageHistoryItem) => void;
   clearGlobalHistory: () => void;
 
   // Auto-save state
@@ -149,6 +149,15 @@ interface WorkflowStore {
   resetIncurredCost: () => void;
   loadIncurredCost: (workflowId: string) => void;
   saveIncurredCost: () => void;
+
+  // API Keys state
+  geminiApiKey: string | null;
+  openaiApiKey: string | null;
+
+  // API Keys actions
+  setGeminiApiKey: (key: string | null) => void;
+  setOpenaiApiKey: (key: string | null) => void;
+  loadApiKeysFromStorage: () => void;
 }
 
 const createDefaultNodeData = (type: NodeType): WorkflowNodeData => {
@@ -276,6 +285,32 @@ const saveWorkflowCostData = (data: WorkflowCostData): void => {
 // localStorage helpers for NanoBanana sticky settings
 const NANO_BANANA_DEFAULTS_KEY = "node-banana-nanoBanana-defaults";
 
+// localStorage helpers for API keys
+const API_KEYS_STORAGE_KEY = "node-banana-api-keys";
+
+interface ApiKeysConfig {
+  geminiApiKey: string | null;
+  openaiApiKey: string | null;
+}
+
+const loadApiKeys = (): ApiKeysConfig => {
+  if (typeof window === "undefined") return { geminiApiKey: null, openaiApiKey: null };
+  const stored = localStorage.getItem(API_KEYS_STORAGE_KEY);
+  if (stored) {
+    try {
+      return JSON.parse(stored);
+    } catch {
+      return { geminiApiKey: null, openaiApiKey: null };
+    }
+  }
+  return { geminiApiKey: null, openaiApiKey: null };
+};
+
+const saveApiKeys = (keys: ApiKeysConfig): void => {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(API_KEYS_STORAGE_KEY, JSON.stringify(keys));
+};
+
 interface NanoBananaDefaults {
   aspectRatio: string;
   resolution: string;
@@ -350,6 +385,10 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
 
   // Cost tracking initial state
   incurredCost: 0,
+
+  // API Keys initial state (loaded from localStorage on first access)
+  geminiApiKey: null,
+  openaiApiKey: null,
 
   setEdgeStyle: (style: EdgeStyle) => {
     set({ edgeStyle: style });
@@ -994,10 +1033,13 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
                 prompt: text,
               });
 
+              // Get API keys from store
+              const { geminiApiKey } = get();
               const response = await fetch("/api/generate", {
                 method: "POST",
                 headers: {
                   "Content-Type": "application/json",
+                  ...(geminiApiKey && { "X-Gemini-Key": geminiApiKey }),
                 },
                 body: JSON.stringify(requestPayload),
               });
@@ -1036,6 +1078,7 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
 
                 // Save the newly generated image to global history
                 get().addToGlobalHistory({
+                  id: imageId,
                   image: result.image,
                   timestamp,
                   prompt: text,
@@ -1158,9 +1201,15 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
                 prompt: text,
               });
 
+              // Get API keys from store for LLM
+              const { geminiApiKey: llmGeminiKey, openaiApiKey: llmOpenaiKey } = get();
               const response = await fetch("/api/llm", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(llmGeminiKey && { "X-Gemini-Key": llmGeminiKey }),
+                  ...(llmOpenaiKey && { "X-OpenAI-Key": llmOpenaiKey }),
+                },
                 body: JSON.stringify({
                   prompt: text,
                   ...(images.length > 0 && { images }),
@@ -1417,9 +1466,14 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
           prompt: text,
         });
 
+        // Get API keys from store
+        const { geminiApiKey: regenGeminiKey } = get();
         const response = await fetch("/api/generate", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(regenGeminiKey && { "X-Gemini-Key": regenGeminiKey }),
+          },
           body: JSON.stringify({
             images,
             prompt: text,
@@ -1457,6 +1511,7 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
 
           // Save the newly generated image to global history
           get().addToGlobalHistory({
+            id: imageId,
             image: result.image,
             timestamp,
             prompt: text,
@@ -1545,9 +1600,15 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
           prompt: text,
         });
 
+        // Get API keys from store for LLM regeneration
+        const { geminiApiKey: regenLlmGeminiKey, openaiApiKey: regenLlmOpenaiKey } = get();
         const response = await fetch("/api/llm", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(regenLlmGeminiKey && { "X-Gemini-Key": regenLlmGeminiKey }),
+            ...(regenLlmOpenaiKey && { "X-OpenAI-Key": regenLlmOpenaiKey }),
+          },
           body: JSON.stringify({
             prompt: text,
             ...(images.length > 0 && { images }),
@@ -1839,14 +1900,9 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
     });
   },
 
-  addToGlobalHistory: (item: Omit<ImageHistoryItem, "id">) => {
-    const newItem: ImageHistoryItem = {
-      ...item,
-      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    };
-
+  addToGlobalHistory: (item: ImageHistoryItem) => {
     set((state) => ({
-      globalImageHistory: [newItem, ...state.globalImageHistory],
+      globalImageHistory: [item, ...state.globalImageHistory],
     }));
   },
 
@@ -2023,5 +2079,23 @@ export const useWorkflowStore = create<WorkflowStore>((set, get) => ({
       incurredCost,
       lastUpdated: Date.now(),
     });
+  },
+
+  // API Keys actions
+  setGeminiApiKey: (key: string | null) => {
+    set({ geminiApiKey: key });
+    const { openaiApiKey } = get();
+    saveApiKeys({ geminiApiKey: key, openaiApiKey });
+  },
+
+  setOpenaiApiKey: (key: string | null) => {
+    set({ openaiApiKey: key });
+    const { geminiApiKey } = get();
+    saveApiKeys({ geminiApiKey, openaiApiKey: key });
+  },
+
+  loadApiKeysFromStorage: () => {
+    const keys = loadApiKeys();
+    set({ geminiApiKey: keys.geminiApiKey, openaiApiKey: keys.openaiApiKey });
   },
 }));

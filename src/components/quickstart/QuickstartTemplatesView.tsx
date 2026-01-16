@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { WorkflowFile } from "@/store/workflowStore";
+import { WorkflowFile, useWorkflowStore } from "@/store/workflowStore";
 import { getAllPresets } from "@/lib/quickstart/templates";
 import { QuickstartBackButton } from "./QuickstartBackButton";
 import { CommunityWorkflowMeta } from "@/types/quickstart";
@@ -50,9 +50,14 @@ export function QuickstartTemplatesView({
       setError(null);
 
       try {
+        // Get API key from store
+        const geminiApiKey = useWorkflowStore.getState().geminiApiKey;
         const response = await fetch("/api/quickstart", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(geminiApiKey && { "X-Gemini-Key": geminiApiKey }),
+          },
           body: JSON.stringify({
             templateId,
             contentLevel: "full",
